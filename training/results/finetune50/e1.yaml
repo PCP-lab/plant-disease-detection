@@ -1,0 +1,6 @@
+names:
+- leaf
+- leaf_spot
+- powdery_mildew
+train: C:\Users\bp67339\PCPL\plant disease detection\training\datasets\ds2-finetune50-grey\train\images
+val: C:\Users\bp67339\PCPL\plant disease detection\training\datasets\ds2-finetune50-grey\valid\images

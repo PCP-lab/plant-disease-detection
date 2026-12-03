@@ -1,0 +1,25 @@
+model,type,class,precision,recall,mAP50,mAP50-95,padding
+B0 (current best),Mask,all,0.7335,0.7417,0.8172,0.5627,0%
+E1 (pass-2 specialist),Mask,all,0.8112,0.7274,0.7531,0.4969,0%
+"E2 (replay, one model)",Mask,all,0.7889,0.7228,0.7721,0.5192,0%
+B0 (current best),Mask,leaf,0.5235,1.0,0.9761,0.9538,0%
+E1 (pass-2 specialist),Mask,leaf,0.99,1.0,0.995,0.9633,0%
+"E2 (replay, one model)",Mask,leaf,0.862,1.0,0.995,0.9677,0%
+B0 (current best),Mask,leaf_spot,0.808,0.6179,0.7142,0.2945,0%
+E1 (pass-2 specialist),Mask,leaf_spot,0.7052,0.6118,0.6339,0.2257,0%
+"E2 (replay, one model)",Mask,leaf_spot,0.7145,0.6174,0.6569,0.2433,0%
+B0 (current best),Mask,powdery_mildew,0.8689,0.6073,0.7614,0.4397,0%
+E1 (pass-2 specialist),Mask,powdery_mildew,0.7384,0.5703,0.6304,0.3016,0%
+"E2 (replay, one model)",Mask,powdery_mildew,0.7901,0.5511,0.6645,0.3464,0%
+B0 (current best),Box,all,0.7574,0.8055,0.8928,0.6733,0%
+E1 (pass-2 specialist),Box,all,0.8563,0.8043,0.8578,0.6313,0%
+"E2 (replay, one model)",Box,all,0.8305,0.8117,0.8703,0.6631,0%
+B0 (current best),Box,leaf,0.4793,1.0,0.9761,0.8624,0%
+E1 (pass-2 specialist),Box,leaf,0.9892,1.0,0.995,0.8564,0%
+"E2 (replay, one model)",Box,leaf,0.8495,1.0,0.995,0.8953,0%
+B0 (current best),Box,leaf_spot,0.9214,0.7563,0.9009,0.6019,0%
+E1 (pass-2 specialist),Box,leaf_spot,0.8438,0.782,0.8706,0.5844,0%
+"E2 (replay, one model)",Box,leaf_spot,0.8586,0.8105,0.8842,0.6012,0%
+B0 (current best),Box,powdery_mildew,0.8716,0.6604,0.8012,0.5557,0%
+E1 (pass-2 specialist),Box,powdery_mildew,0.736,0.6308,0.7079,0.453,0%
+"E2 (replay, one model)",Box,powdery_mildew,0.7833,0.6245,0.7317,0.4928,0%

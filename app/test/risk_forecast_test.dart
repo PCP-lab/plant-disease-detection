@@ -24,6 +24,9 @@ Map<String, dynamic> dayJson(int i, int mildew, int leaf, {double rain = 0}) {
     'temp_max_c': 27.4,
     'humidity_mean_pct': 70,
     'spray_ok': rain == 0,
+    // Leaf spot isn't on the scanned leaf, so its weather score was twice the shown one.
+    'powdery_mildew_weather_risk': mildew,
+    'leaf_spot_weather_risk': (leaf * 2).clamp(0, 100),
   };
 }
 
@@ -51,6 +54,7 @@ final forecastJson = {
       'high_risk_days': ['Sun', 'Mon', 'Tue'],
     },
   },
+  'based_on': {'powdery_mildew': 'mild', 'leaf_spot': 'none'},
 };
 
 final scan = ScanResult(
@@ -67,26 +71,43 @@ final scan = ScanResult(
   leaves: const [],
 );
 
-Future<void> pumpCard(WidgetTester tester, {Brightness b = Brightness.light}) async {
+final healthyScan = ScanResult(
+  id: 's2',
+  createdAt: DateTime(2026, 11, 5),
+  modelVersion: 'test',
+  status: ScanStatus.ok,
+  primary: const LeafCoverage(
+    powderyMildewPct: 0,
+    leafSpotPct: 0,
+    healthyPct: 100,
+    severity: {'powdery_mildew': Severity.none, 'leaf_spot': Severity.none},
+  ),
+  leaves: const [],
+);
+
+Future<void> pumpCard(
+  WidgetTester tester, {
+  Brightness b = Brightness.light,
+  ScanResult? leaf,
+}) async {
   tester.view.physicalSize = const Size(360, 1100);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
-        riskForecastProvider.overrideWith(
-          (ref) async => RiskForecast.fromJson(forecastJson),
-        ),
+        riskForecastProvider.overrideWith((ref, severities) async {
+          // The card asks for the forecast adjusted for this scan's severities.
+          expect(severities, leafSeverityOf(leaf ?? scan));
+          return RiskForecast.fromJson(forecastJson);
+        }),
       ],
       child: MaterialApp(
-        theme: ThemeData(
-          colorSchemeSeed: Colors.green,
-          brightness: b,
-        ),
+        theme: ThemeData(colorSchemeSeed: Colors.green, brightness: b),
         home: Scaffold(
           body: SingleChildScrollView(
             padding: const EdgeInsets.all(16),
-            child: RiskForecastCard(scan: scan),
+            child: RiskForecastCard(scan: leaf ?? scan),
           ),
         ),
       ),
@@ -103,6 +124,55 @@ void main() {
     expect(f.days[3].sprayOk, isFalse);
     expect(f.leafSpot!.direction, TrendDirection.rising);
     expect(f.powderyMildew!.highRiskDays, ['Today', 'Tomorrow']);
+    expect(f.leafAdjusted, isTrue);
+    expect(f.basedOn['leaf_spot'], 'none');
+    expect(f.days[3].leafSpotWeatherRisk, 100);
+  });
+
+  test('older backend without leaf fields still parses', () {
+    final old = Map<String, dynamic>.from(forecastJson)..remove('based_on');
+    old['days'] = [
+      for (final d in forecastJson['days'] as List)
+        Map<String, dynamic>.from(d as Map)
+          ..remove('powdery_mildew_weather_risk')
+          ..remove('leaf_spot_weather_risk'),
+    ];
+    final f = RiskForecast.fromJson(old);
+    expect(f.leafAdjusted, isFalse);
+    expect(f.days[0].powderyMildewWeatherRisk, isNull);
+  });
+
+  test('risk tips follow the rules', () {
+    expect(
+      riskTip(peak: Level.high, onLeaf: true, anySprayDay: true),
+      contains('next good spray day'),
+    );
+    expect(
+      riskTip(
+        peak: Level.high,
+        onLeaf: false,
+        firstHighDay: 'Wed',
+        anySprayDay: true,
+      ),
+      contains('protective spray before Wed'),
+    );
+    expect(
+      riskTip(
+        peak: Level.high,
+        onLeaf: false,
+        firstHighDay: 'Today',
+        anySprayDay: true,
+      ),
+      endsWith('protective spray today.'),
+    );
+    expect(
+      riskTip(peak: Level.medium, onLeaf: false, anySprayDay: true),
+      contains('could allow infection'),
+    );
+    expect(
+      riskTip(peak: Level.low, onLeaf: false, anySprayDay: true),
+      'Low risk: no action needed.',
+    );
   });
 
   testWidgets('risk card renders at phone width without overflow', (
@@ -110,13 +180,42 @@ void main() {
   ) async {
     await pumpCard(tester);
     expect(tester.takeException(), isNull);
-    expect(find.text('Disease risk · next 7 days'), findsOneWidget);
-    // Trend lines name the disease and the days; the scan's own disease is flagged.
-    expect(find.textContaining('Rising · peaks Mon'), findsOneWidget);
-    expect(find.textContaining('on this leaf'), findsOneWidget);
-    // Table: 7 day columns, mildew High on 2 days and leaf spot High on 3.
-    expect(find.text('High'), findsNWidgets(5));
+    expect(
+      find.text('Disease risk for this leaf · next 7 days'),
+      findsOneWidget,
+    );
+    expect(
+      find.text("Your local weather, adjusted for what's on this leaf."),
+      findsOneWidget,
+    );
+    // Only the disease on the leaf (mildew) is shown: on-leaf chip, week risk, trend, tip.
+    expect(find.text('On leaf: Mild'), findsOneWidget);
+    expect(find.text('Not on this leaf'), findsNothing);
+    expect(find.text('Leaf spot'), findsNothing);
+    expect(find.text('This week: High'), findsOneWidget);
+    expect(find.textContaining('Falling · peaks Today'), findsOneWidget);
+    expect(find.textContaining('next good spray day'), findsOneWidget);
+    expect(
+      find.textContaining('Not shown: leaf spot (not found on this leaf)'),
+      findsOneWidget,
+    );
+    // Table: mildew row only (High on 2 days); weather rows stay.
+    expect(find.text('High'), findsNWidgets(2));
     expect(find.text('12 mm'), findsOneWidget);
+  });
+
+  testWidgets('healthy leaf shows no disease risk, only the weather', (
+    tester,
+  ) async {
+    await pumpCard(tester, leaf: healthyScan);
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('No disease on this leaf'), findsOneWidget);
+    expect(find.textContaining('This week:'), findsNothing);
+    expect(find.text('High'), findsNothing);
+    expect(
+      find.text('12 mm'),
+      findsOneWidget,
+    ); // rain / temperature / spray rows
   });
 
   testWidgets('risk card renders in dark mode', (tester) async {

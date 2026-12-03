@@ -128,6 +128,8 @@ Rules:
 - Respect the weather: no spraying if rain is expected before the product dries, in wind, or outside the spray window. Name the spray window if there is one; if not, say to wait.
 - Use the disease-pressure levels to say whether the weather favours spread. Use week_outlook to name the days
   when risk peaks or rises, and to plan protectant sprays on good spray days just before high-risk days.
+  These risk levels already account for what is on this leaf (a disease not on the leaf counts at half the weather
+  risk), so don't lower or raise them yourself.
 - Leaf spot may be bacterial; if so, copper is the option and fungicides will not help.
 - If scan.whole_plant is true, several leaves of ONE plant were scanned: judge the whole plant from plant_average
   and leaves_affected (a disease on most leaves is spreading through the plant). The summary talks about the plant,

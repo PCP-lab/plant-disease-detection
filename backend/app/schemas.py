@@ -97,11 +97,14 @@ class DayRisk(BaseModel):
     date: str
     label: str  # "Today", "Tomorrow", "Sat"
     weekday: str  # "Fri"
-    # 0–100: how favourable that day's weather is for the disease to infect and spread.
+    # 0–100: risk of the disease infecting/spreading that day: the weather score, scaled by the leaf's severity
+    # when known (weather.SEVERITY_FACTOR). *_weather_risk: the weather-only score (null when not scaled).
     powdery_mildew_risk: int
     powdery_mildew_level: Pressure
     leaf_spot_risk: int
     leaf_spot_level: Pressure
+    powdery_mildew_weather_risk: int | None = None
+    leaf_spot_weather_risk: int | None = None
     rain_mm: float
     rain_probability_max: int
     temp_min_c: float | None
@@ -121,6 +124,8 @@ class DiseaseTrend(BaseModel):
 class RiskForecast(BaseModel):
     days: list[DayRisk]
     trends: dict[str, DiseaseTrend]  # keyed "powdery_mildew", "leaf_spot"
+    # The leaf severities the risk was scaled by, e.g. {"powdery_mildew": "mild"}; null = weather only.
+    based_on: dict[str, Literal["none", "mild", "moderate", "severe"]] | None = None
 
 
 class Treatment(BaseModel):

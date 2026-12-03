@@ -20,6 +20,13 @@ training/runs/
 *.onnx
 backend/local_data/
 
+# Docs, reports, papers and research notes (kept local, not on GitHub)
+docs/
+reports/
+research_notes/
+*.docx
+*.pdf
+
 # Firebase
 .firebase/
 firebase-debug.log

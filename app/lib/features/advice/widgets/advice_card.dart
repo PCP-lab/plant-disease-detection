@@ -10,7 +10,7 @@ import '../../../shared/models/advice.dart';
 import '../../../shared/models/scan_result.dart';
 import '../../scan/widgets/coverage_card.dart';
 
-/// On-demand management tips: the leaf photo + this scan's results + local weather → open-source
+/// On-demand management tips: the leaf photo + this scan's results + local weather â†’ open-source
 /// LLMs on the backend. Generated fresh each time (the weather changes), not stored.
 class AdviceCard extends ConsumerStatefulWidget {
   const AdviceCard({super.key, required this.scan});
@@ -33,18 +33,22 @@ class _AdviceCardState extends ConsumerState<AdviceCard> {
     super.dispose();
   }
 
-  /// The scan's original photo (whole-plant scans: the most affected leaf's): fresh upload → copy on this
-  /// device → server URL. Null if none.
+  /// The scan's original photo (whole-plant scans: the most affected leaf's): fresh upload â†’ copy on this
+  /// device â†’ server URL. Null if none.
   Future<Uint8List?> _originalPhoto(ApiClient api) async {
     final scan = widget.scan;
     final leafIndex = scan.isPlant ? scan.plant?.cover : null;
-    final fresh = scan.isPlant ? scan.leafImagesAt(leafIndex)?.imageBytes : scan.imageBytes;
+    final fresh = scan.isPlant
+        ? scan.leafImagesAt(leafIndex)?.imageBytes
+        : scan.imageBytes;
     if (fresh != null) return fresh;
     final onDevice = await ref
         .read(deviceImagesProvider)
         .read(scan.id, ScanImageKind.original, leafIndex: leafIndex);
     if (onDevice != null) return onDevice;
-    final url = scan.isPlant ? scan.leafImagesAt(leafIndex)?.imageUrl ?? scan.imageUrl : scan.imageUrl;
+    final url = scan.isPlant
+        ? scan.leafImagesAt(leafIndex)?.imageUrl ?? scan.imageUrl
+        : scan.imageUrl;
     return url == null ? null : api.downloadImage(url);
   }
 
@@ -111,7 +115,7 @@ class _AdviceCardState extends ConsumerState<AdviceCard> {
             if (_loading)
               const _Loading()
             else if (advice != null)
-              _AdviceBody(advice: advice)
+              _AdviceBody(advice: advice, scan: widget.scan)
             else ...[
               Text(
                 'Get AI treatment and spray-timing advice from this photo, '
@@ -134,10 +138,7 @@ class _AdviceCardState extends ConsumerState<AdviceCard> {
               ),
               const SizedBox(height: 12),
               if (_error != null) ...[
-                Text(
-                  _error!,
-                  style: TextStyle(color: theme.colorScheme.error),
-                ),
+                Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
                 const SizedBox(height: 8),
               ],
               FilledButton.tonalIcon(
@@ -166,7 +167,7 @@ class _Loading extends StatelessWidget {
         const CircularProgressIndicator(),
         const SizedBox(height: 12),
         Text(
-          'Looking at the photo, checking the weather & asking the AI…\n'
+          'Looking at the photo, checking the weather & asking the AIâ€¦\n'
           'This can take up to a minute.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall,
@@ -177,9 +178,10 @@ class _Loading extends StatelessWidget {
 }
 
 class _AdviceBody extends StatelessWidget {
-  const _AdviceBody({required this.advice});
+  const _AdviceBody({required this.advice, required this.scan});
 
   final Advice advice;
+  final ScanResult scan;
 
   @override
   Widget build(BuildContext context) {
@@ -189,11 +191,16 @@ class _AdviceBody extends StatelessWidget {
     );
 
     final weather = advice.weather;
-    // Short version first (headline, ≤ 3 steps, spray/rain chips); everything else is one tap away.
+    // Short version first (headline, â‰¤ 3 steps, spray/rain chips); everything else is one tap away.
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(advice.summary, style: theme.textTheme.bodyLarge?.copyWith(fontWeight: FontWeight.w500)),
+        Text(
+          advice.summary,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            fontWeight: FontWeight.w500,
+          ),
+        ),
         if (advice.actions.isNotEmpty) ...[
           const SizedBox(height: 8),
           for (final (i, action) in advice.actions.indexed)
@@ -208,11 +215,18 @@ class _AdviceBody extends StatelessWidget {
               _InfoChip(icon: Icons.schedule, text: advice.sprayTiming),
             if (weather != null)
               _InfoChip(
-                icon: weather.rainExpected24h ? Icons.umbrella_outlined : Icons.wb_sunny_outlined,
-                text: weather.rainExpected24h ? 'Rain in 24 h' : 'Dry next 24 h',
+                icon: weather.rainExpected24h
+                    ? Icons.umbrella_outlined
+                    : Icons.wb_sunny_outlined,
+                text: weather.rainExpected24h
+                    ? 'Rain in 24 h'
+                    : 'Dry next 24 h',
               )
             else
-              _InfoChip(icon: Icons.location_off_outlined, text: 'No local weather'),
+              _InfoChip(
+                icon: Icons.location_off_outlined,
+                text: 'No local weather',
+              ),
           ],
         ),
         const SizedBox(height: 4),
@@ -227,7 +241,9 @@ class _AdviceBody extends StatelessWidget {
                     TreatmentType.organic => 'Organic / low-toxicity',
                     TreatmentType.conventional => 'Conventional fungicide',
                   }),
-                  for (final t in advice.treatments.where((t) => t.type == type))
+                  for (final t in advice.treatments.where(
+                    (t) => t.type == type,
+                  ))
                     _TreatmentTile(treatment: t),
                 ],
               // Older backends still send a prevention list.
@@ -239,15 +255,30 @@ class _AdviceBody extends StatelessWidget {
             ],
           ),
         _Details(
-          title: 'Photo check · weather',
+          title: 'Photo check Â· weather',
           children: [
             if (advice.photoObservations != null)
-              _IconLine(icon: Icons.image_search, text: advice.photoObservations!)
+              _IconLine(
+                icon: Icons.image_search,
+                text: advice.photoObservations!,
+              )
             else if (advice.photoNote != null)
-              _IconLine(icon: Icons.hide_image_outlined, text: advice.photoNote!, style: muted),
+              _IconLine(
+                icon: Icons.hide_image_outlined,
+                text: advice.photoNote!,
+                style: muted,
+              ),
             const SizedBox(height: 8),
             if (weather != null)
-              _WeatherPanel(weather: weather)
+              _WeatherPanel(
+                weather: weather,
+                mildew:
+                    (scan.primary?.powderyMildewSeverity ?? Severity.none) !=
+                    Severity.none,
+                leafSpot:
+                    (scan.primary?.leafSpotSeverity ?? Severity.none) !=
+                    Severity.none,
+              )
             else
               Text(
                 'Weather unavailable (location off or denied), so timing advice is general.',
@@ -256,7 +287,7 @@ class _AdviceBody extends StatelessWidget {
           ],
         ),
         _Details(
-          title: 'AI advice · check the product label',
+          title: 'AI advice Â· check the product label',
           icon: Icons.info_outline,
           children: [
             Text(advice.disclaimer, style: muted),
@@ -264,7 +295,7 @@ class _AdviceBody extends StatelessWidget {
               const SizedBox(height: 4),
               Text(
                 'Generated by ${advice.model}'
-                '${advice.visionModel == null ? '' : ' · photo read by ${advice.visionModel}'}',
+                '${advice.visionModel == null ? '' : ' Â· photo read by ${advice.visionModel}'}',
                 style: muted,
               ),
             ],
@@ -293,8 +324,15 @@ class _Details extends StatelessWidget {
       shape: const Border(),
       collapsedShape: const Border(),
       expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      leading: icon == null ? null : Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
-      title: Text(title, style: theme.textTheme.labelLarge?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+      leading: icon == null
+          ? null
+          : Icon(icon, size: 18, color: theme.colorScheme.onSurfaceVariant),
+      title: Text(
+        title,
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
       children: children,
     );
   }
@@ -328,15 +366,23 @@ class _InfoChip extends StatelessWidget {
 }
 
 class _WeatherPanel extends StatelessWidget {
-  const _WeatherPanel({required this.weather});
+  const _WeatherPanel({
+    required this.weather,
+    required this.mildew,
+    required this.leafSpot,
+  });
 
   final WeatherSummary weather;
+
+  /// Which diseases are on the leaf: only their risk chips are shown.
+  final bool mildew;
+  final bool leafSpot;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     String fmt(double? v, String unit) =>
-        v == null ? '–' : '${v.toStringAsFixed(0)}$unit';
+        v == null ? 'â€“' : '${v.toStringAsFixed(0)}$unit';
 
     return Container(
       padding: const EdgeInsets.all(12),
@@ -351,7 +397,7 @@ class _WeatherPanel extends StatelessWidget {
             spacing: 16,
             runSpacing: 4,
             children: [
-              _Stat(Icons.thermostat, fmt(weather.temperatureC, ' °C')),
+              _Stat(Icons.thermostat, fmt(weather.temperatureC, ' Â°C')),
               _Stat(Icons.water_drop_outlined, fmt(weather.humidityPct, ' %')),
               _Stat(Icons.air, fmt(weather.windKmh, ' km/h')),
               _Stat(
@@ -369,21 +415,32 @@ class _WeatherPanel extends StatelessWidget {
                 : 'Best spray window: ${weather.sprayWindow}',
             style: theme.textTheme.labelLarge,
           ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              LevelChip(
-                level: weather.powderyMildewPressure,
-                prefix: 'Mildew risk',
+          if (mildew || leafSpot) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Spread risk on this leaf, next 48 h',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
               ),
-              LevelChip(
-                level: weather.leafSpotPressure,
-                prefix: 'Leaf spot risk',
-              ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 4),
+            Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                if (mildew)
+                  LevelChip(
+                    level: weather.powderyMildewPressure,
+                    prefix: 'Mildew risk',
+                  ),
+                if (leafSpot)
+                  LevelChip(
+                    level: weather.leafSpotPressure,
+                    prefix: 'Leaf spot risk',
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -427,7 +484,8 @@ class _TreatmentTile extends StatelessWidget {
               ),
               if (treatment.fracGroup != null)
                 Tooltip(
-                  message: 'FRAC group: rotate between groups to slow resistance',
+                  message:
+                      'FRAC group: rotate between groups to slow resistance',
                   child: Text(
                     'FRAC ${treatment.fracGroup}',
                     style: theme.textTheme.labelSmall?.copyWith(
@@ -480,7 +538,9 @@ class _IconLine extends StatelessWidget {
                 ? Text('$number.', style: theme.textTheme.titleSmall)
                 : Icon(icon, size: 18, color: theme.colorScheme.primary),
           ),
-          Expanded(child: Text(text, style: style ?? theme.textTheme.bodyMedium)),
+          Expanded(
+            child: Text(text, style: style ?? theme.textTheme.bodyMedium),
+          ),
         ],
       ),
     );
@@ -518,7 +578,11 @@ class LevelChip extends StatelessWidget {
       child: Text(
         '$prefix: $label',
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          color: Color.lerp(color, Theme.of(context).colorScheme.onSurface, 0.35),
+          color: Color.lerp(
+            color,
+            Theme.of(context).colorScheme.onSurface,
+            0.35,
+          ),
           fontWeight: FontWeight.w600,
         ),
       ),

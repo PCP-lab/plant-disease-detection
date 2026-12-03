@@ -1,0 +1,7 @@
+names:
+  0: leaf
+  1: leaf_spot
+  2: powdery_mildew
+path: C:\Users\bp67339\PCPL\plant disease detection\training\results\finetune50\single_leaf_test
+train: images
+val: images

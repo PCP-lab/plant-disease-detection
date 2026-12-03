@@ -34,6 +34,15 @@ LEAF_SPOT_FULL_RISK_HOURS = 8  # hours of leaf wetness
 MILDEW_FULL_RISK_HOURS = 12  # warm, moderately humid, dry hours
 # Trend: mean risk of the later days vs the first three, in score points.
 TREND_THRESHOLD = 15
+# Leaf-aware risk: spread needs favourable weather AND inoculum. A disease already on the leaf spreads from its own
+# patches; a clean leaf can only be infected from outside, so it counts at half the weather risk (at most medium).
+SEVERITY_FACTOR = {"none": 0.5, "mild": 0.8, "moderate": 1.0, "severe": 1.2}
+DISEASES = ("powdery_mildew", "leaf_spot")
+
+
+def _factor(severity: dict | None, disease: str) -> float:
+    """Multiplier for a disease's weather risk from the leaf's severity; 1.0 when unknown (weather only)."""
+    return SEVERITY_FACTOR.get((severity or {}).get(disease) or "", 1.0)
 
 
 def fetch_weather(lat: float, lon: float) -> dict | None:
@@ -61,7 +70,7 @@ def _num(values: list, i: int, default: float = 0.0) -> float:
     return default if v is None else float(v)
 
 
-def _pressure(hours: int, medium: int, high: int) -> str:
+def _pressure(hours: float, medium: int, high: int) -> str:
     return "high" if hours >= high else "medium" if hours >= medium else "low"
 
 
@@ -114,8 +123,10 @@ class _Hours:
         return runs
 
 
-def derive_conditions(weather: dict) -> dict:
-    """WeatherSummary fields from an Open-Meteo response, looking 48 h ahead from the current hour."""
+def derive_conditions(weather: dict, severity: dict | None = None) -> dict:
+    """WeatherSummary fields from an Open-Meteo response, looking 48 h ahead from the current hour.
+
+    severity: the leaf's severity per disease; scales the disease pressures like adjust_for_leaf does."""
     current = weather.get("current") or {}
     h = _Hours(weather)
     times = h.times
@@ -148,9 +159,17 @@ def derive_conditions(weather: dict) -> dict:
         "rain_mm_24h": rain_mm_24h,
         "max_wind_kmh_24h": max_wind,
         "spray_window": spray_window,
-        "leaf_spot_pressure": _pressure(wet_hours, medium=6, high=12),
-        "powdery_mildew_pressure": _pressure(mildew_hours, medium=10, high=24),
+        "leaf_spot_pressure": _leaf_pressure(wet_hours, severity, "leaf_spot", medium=6, high=12),
+        "powdery_mildew_pressure": _leaf_pressure(mildew_hours, severity, "powdery_mildew", medium=10, high=24),
     }
+
+
+def _leaf_pressure(hours: int, severity: dict | None, disease: str, medium: int, high: int) -> str:
+    """48-h pressure scaled like the 7-day risk; a disease that isn't on the leaf is never shown as high."""
+    level = _pressure(hours * _factor(severity, disease), medium, high)
+    if (severity or {}).get(disease) == "none" and level == "high":
+        return "medium"
+    return level
 
 
 def _risk_score(hours: int, full: int) -> int:
@@ -209,8 +228,12 @@ def risk_forecast(weather: dict) -> dict:
             }
         )
 
+    return {"days": days, "trends": _trends(days)}
+
+
+def _trends(days: list[dict]) -> dict:
     trends = {}
-    for disease in ("powdery_mildew", "leaf_spot"):
+    for disease in DISEASES:
         scores = [d[f"{disease}_risk"] for d in days]
         peak = max(days, key=lambda d: d[f"{disease}_risk"]) if days else None
         trends[disease] = {
@@ -219,4 +242,23 @@ def risk_forecast(weather: dict) -> dict:
             "peak_risk": peak[f"{disease}_risk"] if peak else 0,
             "high_risk_days": [d["label"] for d in days if d[f"{disease}_level"] == "high"],
         }
-    return {"days": days, "trends": trends}
+    return trends
+
+
+def adjust_for_leaf(forecast: dict, severity: dict | None) -> dict:
+    """The risk forecast scaled by what's on the leaf (SEVERITY_FACTOR per disease's severity).
+
+    Each day keeps the weather-only score as {disease}_weather_risk; trends are recomputed on the adjusted scores.
+    With no severity known for a disease, its scores are unchanged (factor 1.0)."""
+    if not severity:
+        return forecast
+    days = []
+    for d in forecast["days"]:
+        d = dict(d)
+        for disease in DISEASES:
+            raw = d.get(f"{disease}_weather_risk", d[f"{disease}_risk"])
+            score = min(100, round(raw * _factor(severity, disease)))
+            d.update({f"{disease}_weather_risk": raw, f"{disease}_risk": score, f"{disease}_level": risk_level(score)})
+        days.append(d)
+    based_on = {disease: severity[disease] for disease in DISEASES if severity.get(disease) in SEVERITY_FACTOR}
+    return {"days": days, "trends": _trends(days), "based_on": based_on or None}

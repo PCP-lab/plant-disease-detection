@@ -58,8 +58,9 @@ class WeatherSummary {
   );
 }
 
-/// One day of the weather risk forecast. Risks are 0–100: how favourable that day's
-/// weather is for the disease to infect and spread (not how much disease there is).
+/// One day of the disease-risk forecast. Risks are 0–100: the weather's favourability
+/// for the disease, scaled by how much of it is on the scanned leaf when the app sent that
+/// (backend weather.SEVERITY_FACTOR). The weather-only score is kept in *WeatherRisk.
 class DayRisk {
   const DayRisk({
     required this.date,
@@ -75,9 +76,15 @@ class DayRisk {
     this.tempMaxC,
     this.humidityMeanPct,
     required this.sprayOk,
+    this.powderyMildewWeatherRisk,
+    this.leafSpotWeatherRisk,
   });
 
   final DateTime date;
+
+  /// Weather-only scores; null when the risk wasn't adjusted for a leaf.
+  final int? powderyMildewWeatherRisk;
+  final int? leafSpotWeatherRisk;
 
   /// "Today", "Tomorrow", "Sat".
   final String label;
@@ -111,6 +118,9 @@ class DayRisk {
     tempMaxC: (json['temp_max_c'] as num?)?.toDouble(),
     humidityMeanPct: (json['humidity_mean_pct'] as num?)?.toInt(),
     sprayOk: json['spray_ok'] as bool? ?? false,
+    powderyMildewWeatherRisk: (json['powdery_mildew_weather_risk'] as num?)
+        ?.toInt(),
+    leafSpotWeatherRisk: (json['leaf_spot_weather_risk'] as num?)?.toInt(),
   );
 }
 
@@ -149,12 +159,21 @@ class DiseaseTrend {
 
 /// Mirrors backend/app/schemas.py RiskForecast (GET /risk-forecast).
 class RiskForecast {
-  const RiskForecast({required this.days, required this.trends});
+  const RiskForecast({
+    required this.days,
+    required this.trends,
+    this.basedOn = const {},
+  });
 
   final List<DayRisk> days;
 
   /// Keyed "powdery_mildew", "leaf_spot".
   final Map<String, DiseaseTrend> trends;
+
+  /// Leaf severities the risk was scaled by ("powdery_mildew" → "mild"); empty = weather only.
+  final Map<String, String> basedOn;
+
+  bool get leafAdjusted => basedOn.isNotEmpty;
 
   DiseaseTrend? get powderyMildew => trends['powdery_mildew'];
   DiseaseTrend? get leafSpot => trends['leaf_spot'];
@@ -169,6 +188,10 @@ class RiskForecast {
         e.key as String: DiseaseTrend.fromJson(
           Map<String, dynamic>.from(e.value as Map),
         ),
+    },
+    basedOn: {
+      for (final e in (json['based_on'] as Map? ?? const {}).entries)
+        e.key as String: e.value.toString(),
     },
   );
 }

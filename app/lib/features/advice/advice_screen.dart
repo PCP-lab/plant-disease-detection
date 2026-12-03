@@ -112,7 +112,9 @@ class _ScanSummary extends StatelessWidget {
       child: ListTile(
         leading: const Icon(Icons.eco),
         title: Text(
-          scan.isPlant ? 'Whole plant · ${scan.plant?.leavesAnalysed ?? scan.leaves.length} leaves' : 'This scan',
+          scan.isPlant
+              ? 'Whole plant · ${scan.plant?.leavesAnalysed ?? scan.leaves.length} leaves'
+              : 'This scan',
         ),
         subtitle: Text(
           '${scan.isPlant ? 'Average: ' : ''}'

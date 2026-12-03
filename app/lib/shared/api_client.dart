@@ -86,10 +86,12 @@ class ApiClient {
     return ScanResult.fromJson(res.data!);
   }
 
-  static String _cropField(Rect crop) =>
-      [crop.left, crop.top, crop.right, crop.bottom]
-          .map((v) => v.clamp(0.0, 1.0).toStringAsFixed(4))
-          .join(',');
+  static String _cropField(Rect crop) => [
+    crop.left,
+    crop.top,
+    crop.right,
+    crop.bottom,
+  ].map((v) => v.clamp(0.0, 1.0).toStringAsFixed(4)).join(',');
 
   /// Newest first. [cursor] is the id of the last scan of the previous page.
   Future<List<ScanResult>> listScans({int limit = 50, String? cursor}) async {
@@ -137,11 +139,22 @@ class ApiClient {
     return Advice.fromJson(res.data!);
   }
 
-  /// 7-day weather risk of each disease spreading at [lat]/[lon].
-  Future<RiskForecast> getRiskForecast(double lat, double lon) async {
+  /// 7-day risk of each disease spreading at [lat]/[lon]. With the scanned leaf's
+  /// [mildew] / [leafSpot] severities, the weather risk is adjusted for that leaf.
+  Future<RiskForecast> getRiskForecast(
+    double lat,
+    double lon, {
+    Severity? mildew,
+    Severity? leafSpot,
+  }) async {
     final res = await _dio.get<Map<String, dynamic>>(
       '/risk-forecast',
-      queryParameters: {'lat': lat, 'lon': lon},
+      queryParameters: {
+        'lat': lat,
+        'lon': lon,
+        'powdery_mildew_severity': ?mildew?.name,
+        'leaf_spot_severity': ?leafSpot?.name,
+      },
     );
     return RiskForecast.fromJson(res.data!);
   }
@@ -185,7 +198,8 @@ String describeError(Object error) {
         : null;
     if (status == 401) return 'Your session expired. Please sign in again.';
     if (detail is String) return detail;
-    if (detail is Map && detail['message'] is String) return detail['message'] as String;
+    if (detail is Map && detail['message'] is String)
+      return detail['message'] as String;
     if (status != null) return 'Server error ($status). Please try again.';
     return switch (error.type) {
       DioExceptionType.connectionTimeout ||

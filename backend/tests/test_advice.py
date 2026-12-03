@@ -100,6 +100,51 @@ def test_risk_forecast_endpoint(client, monkeypatch):
     assert client.get("/risk-forecast", params={"lat": 17.4}).status_code == 422
 
 
+def test_leaf_adjusted_risk_scales_by_severity():
+    # Mildew weather score 100 every day (dry, 20 °C, 60 %).
+    base = weather.risk_forecast(forecast(hours=168))
+    expect = {"none": (50, "medium"), "mild": (80, "high"), "moderate": (100, "high"), "severe": (100, "high")}
+    for sev, (score, level) in expect.items():
+        out = weather.adjust_for_leaf(base, {"powdery_mildew": sev, "leaf_spot": "none"})
+        day = out["days"][0]
+        assert (day["powdery_mildew_risk"], day["powdery_mildew_level"]) == (score, level), sev
+        assert day["powdery_mildew_weather_risk"] == 100  # the weather-only score is kept
+        assert out["based_on"] == {"powdery_mildew": sev, "leaf_spot": "none"}
+    # A clean leaf never reaches high, whatever the weather; trends follow the adjusted scores.
+    clean = weather.adjust_for_leaf(base, {"powdery_mildew": "none"})
+    assert clean["trends"]["powdery_mildew"]["high_risk_days"] == []
+    assert clean["trends"]["powdery_mildew"]["peak_risk"] == 50
+    # Severe on a medium-weather day: 50 × 1.2 = 60 (medium); capped at 100 elsewhere.
+    mid = {"days": [{**base["days"][0], "powdery_mildew_risk": 50}], "trends": {}}
+    assert weather.adjust_for_leaf(mid, {"powdery_mildew": "severe"})["days"][0]["powdery_mildew_risk"] == 60
+
+
+def test_leaf_adjusted_risk_without_severity_is_weather_only():
+    base = weather.risk_forecast(forecast(hours=168))
+    assert weather.adjust_for_leaf(base, None) == base
+    out = weather.adjust_for_leaf(base, {"powdery_mildew": "mild"})  # leaf spot unknown → unchanged
+    assert out["days"][0]["leaf_spot_risk"] == base["days"][0]["leaf_spot_risk"]
+
+
+def test_pressure_chips_follow_the_leaf():
+    f = forecast()
+    assert weather.derive_conditions(f)["powdery_mildew_pressure"] == "high"
+    assert weather.derive_conditions(f, {"powdery_mildew": "none"})["powdery_mildew_pressure"] == "medium"
+    assert weather.derive_conditions(f, {"powdery_mildew": "moderate"})["powdery_mildew_pressure"] == "high"
+
+
+def test_risk_forecast_endpoint_with_leaf_severity(client, monkeypatch):
+    monkeypatch.setattr(weather, "fetch_weather", lambda lat, lon: forecast(hours=168))
+    params = {"lat": 17.4, "lon": 78.5}
+    plain = client.get("/risk-forecast", params=params).json()
+    assert plain["based_on"] is None and plain["days"][0]["powdery_mildew_risk"] == 100
+    clean = client.get("/risk-forecast", params={**params, "powdery_mildew_severity": "none"}).json()
+    assert clean["days"][0]["powdery_mildew_risk"] == 50 and clean["days"][0]["powdery_mildew_weather_risk"] == 100
+    assert clean["based_on"] == {"powdery_mildew": "none"}
+    bad = client.get("/risk-forecast", params={**params, "leaf_spot_severity": "terrible"})
+    assert bad.status_code == 422
+
+
 def test_risk_forecast_requires_token(firebase_mode, anon_client):
     assert anon_client.get("/risk-forecast", params={"lat": 1, "lon": 1}).status_code == 401
 
@@ -260,6 +305,10 @@ def test_advice_with_weather(client, scan_id, fake_llm, monkeypatch):
     assert context["crop"] == "tomato"
     assert context["weather"]["leaf_spot_pressure"] == "low"
     assert context["scan"]["largest_leaf"]["leaf_spot_pct"] == 1.0
+    # The week outlook is scaled by the scan's own severities (leaf-aware risk).
+    severity = context["scan"]["largest_leaf"]["severity"]
+    expected = {"none": "medium", "mild": "high", "moderate": "high", "severe": "high"}[severity["powdery_mildew"]]
+    assert context["week_outlook"]["days"][0].startswith(f"Today: mildew {expected},")
 
 
 def test_advice_uses_photo_results_and_weather(client, scan_id, fake_llm, monkeypatch, jpeg_bytes):
@@ -282,7 +331,9 @@ def test_advice_uses_photo_results_and_weather(client, scan_id, fake_llm, monkey
     assert context["scan"]["largest_leaf"]["leaf_spot_pct"] == 1.0
     assert context["weather"]["spray_window"] == "Today 08:00–18:00"
     assert context["crop"].startswith("probably tomato")  # guessed from the photo when not given
-    assert context["week_outlook"]["days"][0].startswith("Today: mildew high, leaf spot low")
+    # Ideal mildew weather, scaled by the scan's mildew severity (a clean leaf tops out at medium).
+    on_leaf = context["scan"]["largest_leaf"]["severity"]["powdery_mildew"] != "none"
+    assert context["week_outlook"]["days"][0].startswith(f"Today: mildew {'high' if on_leaf else 'medium'}, leaf spot low")
 
     assert body["photo_observations"] == "Photo checked: no insects or other problems seen."
     assert body["photo_note"] is None

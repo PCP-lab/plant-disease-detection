@@ -6,7 +6,8 @@ import '../../../shared/api_client.dart';
 import '../../../shared/location.dart';
 import '../../../shared/models/advice.dart';
 import '../../../shared/models/scan_result.dart';
-import '../../scan/widgets/coverage_card.dart' show leafSpotSeriesColor, mildewSeriesColor;
+import '../../scan/widgets/coverage_card.dart'
+    show leafSpotSeriesColor, mildewSeriesColor, severityColor, severityLabel;
 import '../advice_providers.dart';
 import 'advice_card.dart';
 
@@ -14,7 +15,15 @@ import 'advice_card.dart';
 const _mediumRisk = 34.0;
 const _highRisk = 67.0;
 
-/// 7-day weather risk of powdery mildew and leaf spot spreading: trend summary, line chart and a
+Level _levelOf(num score) => score >= _highRisk
+    ? Level.high
+    : score >= _mediumRisk
+    ? Level.medium
+    : Level.low;
+
+/// 7-day risk of powdery mildew and leaf spot for the scanned leaf: the local weather,
+/// adjusted for what's already on the leaf (backend weather.adjust_for_leaf). Per disease a
+/// summary row (on the leaf? this week's risk, trend, what to do), then a line chart and a
 /// day-by-day table. No AI involved, so it loads in a second or two.
 class RiskForecastCard extends ConsumerWidget {
   const RiskForecastCard({super.key, required this.scan});
@@ -24,7 +33,9 @@ class RiskForecastCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
-    final forecast = ref.watch(riskForecastProvider);
+    final provider = riskForecastProvider(leafSeverityOf(scan));
+    final forecast = ref.watch(provider);
+    final adjusted = forecast.value?.leafAdjusted ?? true;
 
     return Card(
       child: Padding(
@@ -38,7 +49,7 @@ class RiskForecastCard extends ConsumerWidget {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Disease risk · next 7 days',
+                    'Disease risk for this leaf · next 7 days',
                     style: theme.textTheme.titleMedium,
                   ),
                 ),
@@ -46,7 +57,9 @@ class RiskForecastCard extends ConsumerWidget {
             ),
             const SizedBox(height: 4),
             Text(
-              'How favourable your local weather is for each disease to spread.',
+              adjusted
+                  ? "Your local weather, adjusted for what's on this leaf."
+                  : 'How favourable your local weather is for each disease to spread.',
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -59,7 +72,7 @@ class RiskForecastCard extends ConsumerWidget {
               ),
               error: (e, _) => _Retry(
                 message: describeError(e),
-                onRetry: () => ref.invalidate(riskForecastProvider),
+                onRetry: () => ref.invalidate(provider),
               ),
               data: (f) {
                 if (f != null) return _ForecastBody(forecast: f, scan: scan);
@@ -122,70 +135,125 @@ class _ForecastBody extends StatelessWidget {
     final theme = Theme.of(context);
     final b = theme.brightness;
     final found = scan.primary;
+    final anySprayDay = forecast.days.any((d) => d.sprayOk);
+    bool on(Severity? s) => s != null && s != Severity.none;
+    final showMildew = on(found?.powderyMildewSeverity);
+    final showLeafSpot = on(found?.leafSpotSeverity);
+    // Only diseases found on the leaf: a disease that isn't there has no spread risk to track.
     final series = [
-      (
-        'Powdery mildew',
-        mildewSeriesColor(b),
-        forecast.powderyMildew,
-        (found?.powderyMildewSeverity ?? Severity.none) != Severity.none,
-      ),
-      (
-        'Leaf spot',
-        leafSpotSeriesColor(b),
-        forecast.leafSpot,
-        (found?.leafSpotSeverity ?? Severity.none) != Severity.none,
-      ),
+      if (showMildew)
+        (
+          'Powdery mildew',
+          mildewSeriesColor(b),
+          forecast.powderyMildew,
+          found?.powderyMildewSeverity,
+        ),
+      if (showLeafSpot)
+        (
+          'Leaf spot',
+          leafSpotSeriesColor(b),
+          forecast.leafSpot,
+          found?.leafSpotSeverity,
+        ),
+    ];
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final notFound = [
+      if (!showMildew) 'powdery mildew',
+      if (!showLeafSpot) 'leaf spot',
     ];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // Legend + trend: identity never relies on colour alone.
-        for (final (name, color, trend, onLeaf) in series)
-          _TrendLine(
+        if (series.isEmpty)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.eco_outlined, color: theme.colorScheme.primary),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'No disease on this leaf, so there is no spread risk to track. '
+                  'Scan again if you see white powder or brown spots.',
+                  style: theme.textTheme.bodyMedium,
+                ),
+              ),
+            ],
+          ),
+        // One summary row per disease; the colour key doubles as the chart legend.
+        for (final (i, (name, color, trend, severity)) in series.indexed) ...[
+          if (i > 0) const Divider(height: 20),
+          _DiseaseRow(
             name: name,
             color: color,
             trend: trend,
-            onLeaf: onLeaf,
+            severity: severity,
             dayCount: forecast.days.length,
+            anySprayDay: anySprayDay,
           ),
+        ],
+        if (series.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          SizedBox(
+            height: 200,
+            child: _RiskChart(
+              days: forecast.days,
+              mildew: showMildew,
+              leafSpot: showLeafSpot,
+            ),
+          ),
+        ],
         const SizedBox(height: 16),
-        SizedBox(height: 200, child: _RiskChart(days: forecast.days)),
-        const SizedBox(height: 16),
-        _DayTable(days: forecast.days),
+        _DayTable(
+          days: forecast.days,
+          mildew: showMildew,
+          leafSpot: showLeafSpot,
+        ),
         const SizedBox(height: 12),
         Text(
-          'Leaf spot risk counts hours of wet leaves (rain or humidity ≥ 90 %). '
-          'Powdery mildew risk counts warm (15–28 °C), humid but dry hours. '
-          'Spray days have ≥ 4 dry, calm daylight hours.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
+          [
+            if (showMildew)
+              'Mildew risk counts warm (15–28 °C), humid but dry hours.',
+            if (showLeafSpot) 'Leaf spot risk counts hours of wet leaves (rain or humidity ≥ 90 %).',
+            if (series.isNotEmpty && forecast.leafAdjusted) 'A disease already on the leaf spreads more easily, so more severe means higher risk.',
+            if (series.isNotEmpty && notFound.isNotEmpty)
+              'Not shown: ${notFound.join(' and ')} (not found on this leaf).',
+            'Spray days have ≥ 4 dry, calm daylight hours.',
+          ].join(' '),
+          style: muted,
         ),
       ],
     );
   }
 }
 
-class _TrendLine extends StatelessWidget {
-  const _TrendLine({
+/// One disease: colour key + name and this week's peak risk, then what's on the leaf and the
+/// trend, then one short rule-based tip.
+class _DiseaseRow extends StatelessWidget {
+  const _DiseaseRow({
     required this.name,
     required this.color,
     required this.trend,
-    required this.onLeaf,
+    required this.severity,
     required this.dayCount,
+    required this.anySprayDay,
   });
 
   final String name;
   final Color color;
   final DiseaseTrend? trend;
-  final bool onLeaf;
+  final Severity? severity;
   final int dayCount;
+  final bool anySprayDay;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final t = trend;
+    final peak = _levelOf(t?.peakRisk ?? 0);
+    final onLeaf = severity != null && severity != Severity.none;
     final (icon, word) = switch (t?.direction) {
       TrendDirection.rising => (Icons.trending_up, 'Rising'),
       TrendDirection.falling => (Icons.trending_down, 'Falling'),
@@ -197,19 +265,18 @@ class _TrendLine extends StatelessWidget {
       if (t != null && t.highRiskDays.length == dayCount)
         'high all week'
       else if (t != null && t.highRiskDays.isNotEmpty)
-        'high on ${t.highRiskDays.join(', ')}'
-      else if (t != null)
-        'no high-risk days',
+        'high on ${t.highRiskDays.join(', ')}',
     ].join(' · ');
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Container(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Container(
               width: 16,
               height: 4,
               decoration: BoxDecoration(
@@ -217,42 +284,154 @@ class _TrendLine extends StatelessWidget {
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text.rich(
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                name,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            LevelChip(level: peak, prefix: 'This week'),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            _OnLeafChip(severity: severity),
+            // Text.rich (not a Row) so a long "high on …" list wraps at phone width.
+            Text.rich(
               TextSpan(
                 children: [
-                  TextSpan(
-                    text: name,
-                    style: const TextStyle(fontWeight: FontWeight.w600),
-                  ),
-                  if (onLeaf)
-                    TextSpan(
-                      text: ' (on this leaf)',
-                      style: TextStyle(color: theme.colorScheme.error),
-                    ),
-                  const TextSpan(text: '\n'),
                   WidgetSpan(
                     alignment: PlaceholderAlignment.middle,
-                    child: Icon(icon, size: 16),
+                    child: Icon(
+                      icon,
+                      size: 16,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
                   ),
-                  TextSpan(text: ' $word${details.isEmpty ? '' : ' · $details'}'),
+                  TextSpan(
+                    text: ' ${details.isEmpty ? word : '$word · $details'}',
+                  ),
                 ],
               ),
-              style: theme.textTheme.bodyMedium,
+              style: muted,
             ),
-          ),
-        ],
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(
+              Icons.tips_and_updates_outlined,
+              size: 16,
+              color: theme.colorScheme.primary,
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: Text(
+                riskTip(
+                  peak: peak,
+                  onLeaf: onLeaf,
+                  firstHighDay: (t?.highRiskDays.isEmpty ?? true)
+                      ? null
+                      : t!.highRiskDays.first,
+                  anySprayDay: anySprayDay,
+                ),
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+/// One short, fixed-rule tip from this week's risk and whether the disease is on the leaf.
+/// Not from the LLM: it must be the same every time for the same situation.
+String riskTip({
+  required Level peak,
+  required bool onLeaf,
+  String? firstHighDay,
+  required bool anySprayDay,
+}) => switch ((peak, onLeaf)) {
+  (Level.high, true) =>
+    anySprayDay
+        ? 'Weather favours spread: treat it on the next good spray day.'
+        : 'Weather favours spread: treat it as soon as a dry, calm day comes.',
+  (Level.high, false) =>
+    'Weather could bring infection: consider a protective spray'
+        '${switch (firstHighDay) {
+          null => '',
+          'Today' => ' today',
+          'Tomorrow' => ' today, before tomorrow',
+          final day => ' before $day',
+        }}.',
+  (Level.medium, true) => 'It may spread: check the leaf again in 3–4 days.',
+  (Level.medium, false) =>
+    'Weather could allow infection: check the leaves again in 3–4 days.',
+  (Level.low, true) =>
+    'Weather slows it down: remove affected leaves to keep it in check.',
+  (Level.low, false) => 'Low risk: no action needed.',
+};
+
+/// What the scan found for this disease: "Not on this leaf" or "On leaf: Mild".
+class _OnLeafChip extends StatelessWidget {
+  const _OnLeafChip({required this.severity});
+
+  final Severity? severity;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final s = severity;
+    final onLeaf = s != null && s != Severity.none;
+    final color = onLeaf ? severityColor(s) : theme.colorScheme.outline;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: onLeaf
+            ? color.withValues(alpha: 0.16)
+            : theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: color.withValues(alpha: 0.6)),
+      ),
+      child: Text(
+        s == null
+            ? 'Leaf not checked'
+            : onLeaf
+            ? 'On leaf: ${severityLabel(s)}'
+            : 'Not on this leaf',
+        style: theme.textTheme.labelSmall?.copyWith(
+          fontWeight: FontWeight.w600,
+          color: onLeaf
+              ? Color.lerp(color, theme.colorScheme.onSurface, 0.45)
+              : theme.colorScheme.onSurfaceVariant,
+        ),
       ),
     );
   }
 }
 
 class _RiskChart extends StatelessWidget {
-  const _RiskChart({required this.days});
+  const _RiskChart({
+    required this.days,
+    required this.mildew,
+    required this.leafSpot,
+  });
 
   final List<DayRisk> days;
+
+  /// Which diseases get a line (only those on the leaf).
+  final bool mildew;
+  final bool leafSpot;
 
   String _dayShort(int i) => i == 0 ? 'Today' : days[i].weekday;
 
@@ -356,12 +535,22 @@ class _RiskChart extends StatelessWidget {
                 for (final s in spots)
                   () {
                     final d = days[s.x.toInt()];
-                    final (name, level) = s.barIndex == 0
-                        ? ('Mildew', d.powderyMildewLevel)
-                        : ('Leaf spot', d.leafSpotLevel);
+                    final isMildew = mildew && s.barIndex == 0;
+                    final (name, level, weatherOnly) = isMildew
+                        ? (
+                            'Mildew',
+                            d.powderyMildewLevel,
+                            d.powderyMildewWeatherRisk,
+                          )
+                        : ('Leaf spot', d.leafSpotLevel, d.leafSpotWeatherRisk);
                     final header = s == spots.first ? '${d.label}\n' : '';
+                    // Show the weather-only score when the leaf changed it.
+                    final note =
+                        weatherOnly != null && weatherOnly != s.y.toInt()
+                        ? ' (weather $weatherOnly)'
+                        : '';
                     return LineTooltipItem(
-                      '$header$name ${s.y.toInt()} · ${_levelWord(level)}',
+                      '$header$name ${s.y.toInt()} · ${_levelWord(level)}$note',
                       ink,
                     );
                   }(),
@@ -370,8 +559,8 @@ class _RiskChart extends StatelessWidget {
           ),
         ),
         lineBarsData: [
-          line(mildewSeriesColor(b), (d) => d.powderyMildewRisk),
-          line(leafSpotSeriesColor(b), (d) => d.leafSpotRisk),
+          if (mildew) line(mildewSeriesColor(b), (d) => d.powderyMildewRisk),
+          if (leafSpot) line(leafSpotSeriesColor(b), (d) => d.leafSpotRisk),
         ],
       ),
     );
@@ -386,9 +575,17 @@ String _levelWord(Level l) => switch (l) {
 
 /// The same forecast as a table: which days are risky, wet, or good for spraying.
 class _DayTable extends StatelessWidget {
-  const _DayTable({required this.days});
+  const _DayTable({
+    required this.days,
+    required this.mildew,
+    required this.leafSpot,
+  });
 
   final List<DayRisk> days;
+
+  /// Which disease rows to show (only those on the leaf); weather rows always show.
+  final bool mildew;
+  final bool leafSpot;
 
   @override
   Widget build(BuildContext context) {
@@ -421,18 +618,21 @@ class _DayTable extends StatelessWidget {
               ),
           ],
         ),
-        TableRow(
-          children: [
-            rowLabel('Mildew'),
-            for (final d in days) cell(_LevelCell(level: d.powderyMildewLevel)),
-          ],
-        ),
-        TableRow(
-          children: [
-            rowLabel('Leaf spot'),
-            for (final d in days) cell(_LevelCell(level: d.leafSpotLevel)),
-          ],
-        ),
+        if (mildew)
+          TableRow(
+            children: [
+              rowLabel('Mildew'),
+              for (final d in days)
+                cell(_LevelCell(level: d.powderyMildewLevel)),
+            ],
+          ),
+        if (leafSpot)
+          TableRow(
+            children: [
+              rowLabel('Leaf spot'),
+              for (final d in days) cell(_LevelCell(level: d.leafSpotLevel)),
+            ],
+          ),
         TableRow(
           children: [
             rowLabel('Rain'),

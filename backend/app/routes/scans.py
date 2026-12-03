@@ -247,8 +247,10 @@ def scan_advice(
     if body.lat is not None and body.lon is not None:
         forecast = weather.fetch_weather(body.lat, body.lon)
         if forecast:
-            conditions = weather.derive_conditions(forecast)
-            outlook = weather.risk_forecast(forecast)
+            # Leaf-aware: the risk of each disease depends on the weather AND on how much of it is on the leaf.
+            severity = scan["primary"].get("severity")
+            conditions = weather.derive_conditions(forecast, severity)
+            outlook = weather.adjust_for_leaf(weather.risk_forecast(forecast), severity)
 
     crop = body.crop.strip() if body.crop and body.crop.strip() else None
     tips = advice.get_advice(scan, conditions, crop, photo, outlook)
